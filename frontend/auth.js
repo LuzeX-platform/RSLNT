@@ -35,6 +35,12 @@ function veiligTerug(standaard) {
 }
 
 if (pagina === "inloggen") {
+  // Gekomen via uitloggenNaInactiviteit() in common.js: zeg waarom, anders lijkt het een fout.
+  if (queryParam("reden") === "inactief") {
+    const onderkop = document.getElementById("inlog-onderkop");
+    onderkop.textContent = "Je was 15 minuten niet actief en bent uitgelogd. Log opnieuw in om verder te gaan.";
+    onderkop.classList.add("inlog-melding");
+  }
   haalSessie().then((g) => {
     if (g && !g.offline) window.location.href = veiligTerug("/");
   });

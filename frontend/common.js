@@ -45,12 +45,18 @@ function queryParam(naam) {
 
 /** fetch met JSON heen en terug. Gooit een Error met .status en .data bij een foutstatus;
  *  zonder verbinding een Error zonder .status. */
-async function api(pad, { methode = "GET", body } = {}) {
+async function api(pad, { methode = "GET", body, achtergrond = false } = {}) {
+  const headers = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  // Een verzoek van een timer telt niet als activiteit: de server verlengt dan de sessie niet
+  // (zie verlengSessie in backend/src/plugins/requireAuth.ts).
+  if (achtergrond) headers["X-Rslnt-Achtergrond"] = "1";
   const response = await fetch(pad, {
     method: methode,
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+  if (!achtergrond) sessieVerlengdOp = Date.now();
   const data = await response.json().catch(() => ({}));
   if (response.status === 401 && !pad.startsWith("/api/auth/")) naarInloggen();
   if (response.status === 402 && data.errorCode === "PRO_VEREIST" && location.pathname !== "/pro.html") {
@@ -275,6 +281,87 @@ async function uitloggen() {
   window.location.href = "/welkom.html";
 }
 
+// ---------- Uitloggen na 15 minuten niets doen ----------
+// De server dwingt het af: het sessietoken is 15 minuten geldig en alleen een verzoek dat jij
+// doet geeft een nieuw (zie backend/src/auth.ts). Dit stuk zorgt dat de pagina daarbij past:
+// - Doe je wel iets maar gaat er geen verzoek uit (lang lezen, typen), dan vraagt hij om de
+//   paar minuten de sessie op, zodat je niet midden in een formulier uitgelogd raakt.
+// - Doe je 15 minuten niets, dan logt de pagina je zelf uit en ruimt de offline-kopieën op,
+//   zodat wie daarna de telefoon oppakt je gegevens niet meer op het scherm ziet staan.
+// De laatste activiteit staat in localStorage, zodat twee open tabbladen elkaar niet uitloggen.
+
+const INACTIEF_NA_MS = 15 * 60 * 1000;
+const VERLENG_ELKE_MS = 4 * 60 * 1000;
+const ACTIEF_SLEUTEL = "rslnt-laatst-actief";
+let laatstActief = Date.now();
+let sessieVerlengdOp = Date.now();
+let uitgelogdWegensInactiviteit = false;
+
+function leesLaatstActief() {
+  try {
+    return Math.max(laatstActief, Number(localStorage.getItem(ACTIEF_SLEUTEL)) || 0);
+  } catch {
+    return laatstActief;
+  }
+}
+
+function merkActiviteit() {
+  const nu = Date.now();
+  // Hooguit één keer per tien seconden schrijven: scrollen vuurt tientallen keren per seconde.
+  if (nu - laatstActief < 10000) return;
+  laatstActief = nu;
+  try {
+    localStorage.setItem(ACTIEF_SLEUTEL, String(nu));
+  } catch {
+    // privémodus: dan telt alleen dit tabblad
+  }
+  houdSessieWakker();
+}
+
+function houdSessieWakker() {
+  if (Date.now() - sessieVerlengdOp < VERLENG_ELKE_MS || !navigator.onLine) return;
+  sessieVerlengdOp = Date.now();
+  fetch("/api/auth/sessie").catch(() => {});
+}
+
+function controleerInactiviteit() {
+  if (uitgelogdWegensInactiviteit) return;
+  if (Date.now() - leesLaatstActief() < INACTIEF_NA_MS) return;
+  uitgelogdWegensInactiviteit = true;
+  uitloggenNaInactiviteit();
+}
+
+/**
+ * Anders dan de knop Uitloggen blijft de wachtrij staan: wie na een lange rust zijn laatste sets
+ * nog niet verstuurd had, raakt die niet kwijt. Na opnieuw inloggen gaan ze alsnog door; logt
+ * iemand anders in, dan weigert de server ze (ze horen niet bij dat account) en vallen ze weg.
+ * De offline-kopieën van pagina's en gegevens gaan wél weg: dat is wat een ander zou zien.
+ */
+async function uitloggenNaInactiviteit() {
+  await fetch("/api/auth/uitloggen", { method: "POST", keepalive: true }).catch(() => {});
+  if ("caches" in window) {
+    try {
+      for (const naam of await caches.keys()) await caches.delete(naam);
+    } catch {
+      // cache niet bereikbaar: de service worker ververst bij de volgende keer online
+    }
+  }
+  window.location.href = `/inloggen.html?reden=inactief&terug=${encodeURIComponent(location.pathname + location.search)}`;
+}
+
+function bewaakInactiviteit() {
+  if (!document.body.classList.contains("app")) return;
+  for (const soort of ["pointerdown", "keydown", "scroll", "touchstart", "input"]) {
+    window.addEventListener(soort, merkActiviteit, { passive: true, capture: true });
+  }
+  // Timers staan stil als de telefoon op slot gaat: bij terugkomen meteen kijken.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") controleerInactiviteit();
+  });
+  window.addEventListener("pageshow", controleerInactiviteit);
+  setInterval(controleerInactiviteit, 15000);
+}
+
 // ---------- Offline-wachtrij ----------
 // Alles wat je tijdens een training opslaat gaat via deze wachtrij. Valt de verbinding weg,
 // dan blijft het in localStorage staan en gaat het vanzelf door zodra er weer bereik is.
@@ -442,6 +529,7 @@ tekenTabbalk();
 tekenVoet();
 meldWachtrij();
 verwerkWachtrij();
+bewaakInactiviteit();
 
 // De service worker houdt de pagina's beschikbaar als het bereik wegvalt (zie /sw.js).
 if ("serviceWorker" in navigator) {

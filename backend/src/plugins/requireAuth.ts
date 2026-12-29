@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { SESSIE_TTL_SECONDEN, verifieerSessieToken, type SessionPayload } from "../auth.js";
+import { maakSessieToken, SESSIE_TTL_SECONDEN, VERLENG_NA_SECONDEN, verifieerSessieToken } from "../auth.js";
 import { prisma } from "../db.js";
 
 export interface IngelogdeGebruiker {
@@ -33,7 +33,7 @@ export function wisSessieCookie(reply: FastifyReply) {
   reply.clearCookie(COOKIE_NAME, { path: "/" });
 }
 
-export function leesSessie(request: FastifyRequest): SessionPayload | null {
+export function leesSessie(request: FastifyRequest): ReturnType<typeof verifieerSessieToken> | null {
   const token = request.cookies[COOKIE_NAME];
   if (!token) return null;
   try {
@@ -47,7 +47,7 @@ export function leesSessie(request: FastifyRequest): SessionPayload | null {
  * De sessie plus een controle in de database: bestaat het account nog, is het bevestigd en is de
  * sessie niet vervallen door een nieuw wachtwoord? Zo is een verwijderd account meteen uitgelogd.
  */
-export async function geldigeSessie(request: FastifyRequest): Promise<IngelogdeGebruiker | null> {
+export async function geldigeSessie(request: FastifyRequest, reply?: FastifyReply): Promise<IngelogdeGebruiker | null> {
   const sessie = leesSessie(request);
   if (!sessie) return null;
   const g = await prisma.gebruiker.findUnique({
@@ -55,12 +55,28 @@ export async function geldigeSessie(request: FastifyRequest): Promise<IngelogdeG
     select: { id: true, email: true, rol: true, sessieVersie: true, emailBevestigdOp: true },
   });
   if (!g || g.sessieVersie !== sessie.versie || !g.emailBevestigdOp) return null;
+  if (reply) verlengSessie(request, reply, sessie);
   return { gebruikerId: g.id, email: g.email, rol: g.rol === "admin" ? "admin" : "lid" };
+}
+
+/** Header waarmee de pagina een verzoek markeert dat niet van jou komt maar van een timer
+ *  (bijv. de stand van "Samen trainen" elke paar seconden ophalen). */
+export const ACHTERGROND_HEADER = "x-rslnt-achtergrond";
+
+/**
+ * Activiteit verlengt de sessie met weer 15 minuten (zie auth.ts). Een verzoek van een timer
+ * telt niet: anders houdt een open pagina met "Samen trainen" je eeuwig ingelogd, ook als de
+ * telefoon onbeheerd op de bank ligt. Hooguit één nieuw token per minuut.
+ */
+function verlengSessie(request: FastifyRequest, reply: FastifyReply, sessie: NonNullable<ReturnType<typeof leesSessie>>) {
+  if (request.headers[ACHTERGROND_HEADER]) return;
+  if (Date.now() / 1000 - sessie.uitgegevenOp < VERLENG_NA_SECONDEN) return;
+  zetSessieCookie(reply, maakSessieToken({ gebruikerId: sessie.gebruikerId, email: sessie.email, versie: sessie.versie }));
 }
 
 /** preHandler voor alles achter de login. */
 export async function requireIngelogd(request: FastifyRequest, reply: FastifyReply) {
-  const gebruiker = await geldigeSessie(request);
+  const gebruiker = await geldigeSessie(request, reply);
   if (!gebruiker) {
     if (request.cookies[COOKIE_NAME]) wisSessieCookie(reply);
     return reply.code(401).send({ errorCode: "NIET_INGELOGD" });

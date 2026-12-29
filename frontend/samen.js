@@ -52,9 +52,10 @@ function teken() {
   stoppen.textContent = s.ikGastheer ? "Uitnodiging stoppen" : "Toch niet meedoen";
 }
 
-async function laadSessie() {
+// achtergrond: de herhaalde ophaalactie telt niet als activiteit (zie api() in common.js).
+async function laadSessie({ achtergrond = false } = {}) {
   try {
-    sessie = await api(`/api/samen/${encodeURIComponent(code)}`);
+    sessie = await api(`/api/samen/${encodeURIComponent(code)}`, { achtergrond });
     teken();
   } catch (f) {
     clearInterval(ververs);
@@ -89,7 +90,7 @@ function naarCode(nieuw) {
   clearInterval(ververs);
   // Elke 5 seconden de stand van de anderen, alleen als de pagina in beeld is.
   ververs = setInterval(() => {
-    if (document.visibilityState === "visible") laadSessie();
+    if (document.visibilityState === "visible") laadSessie({ achtergrond: true });
   }, 5000);
 }
 

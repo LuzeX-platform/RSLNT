@@ -16,7 +16,7 @@ eigen deployment, eigen geheimen.
 | Backend     | Node 22, Fastify 5, TypeScript |
 | Database    | PostgreSQL 16 via Prisma 5 |
 | Frontend    | Losse HTML/CSS/JS, geserveerd door dezelfde server (geen build-stap) |
-| Inloggen    | E-mail + wachtwoord (Argon2id), sessie in een httpOnly-cookie (90 dagen) |
+| Inloggen    | E-mail + wachtwoord (Argon2id), sessie in een httpOnly-cookie, uitgelogd na 15 minuten zonder activiteit |
 | Mail        | SMTP via nodemailer, Mailgun (EU), SendGrid of Resend |
 | Betalen     | Stripe (Checkout + Billing Portal, gehost door Stripe — geen Stripe.js) |
 | Hosting     | Render (Blueprint in `render.yaml`), regio Frankfurt |

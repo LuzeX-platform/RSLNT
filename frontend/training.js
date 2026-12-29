@@ -969,11 +969,12 @@ laad();
 
 // ---------- Samen trainen: hoe ver de anderen zijn ----------
 
-async function tekenSamen() {
+// achtergrond: de herhaalde ophaalactie telt niet als activiteit (zie api() in common.js).
+async function tekenSamen({ achtergrond = false } = {}) {
   const paneel = document.getElementById("samen-paneel");
   let s;
   try {
-    s = await api(`/api/samen/training/${encodeURIComponent(trainingId)}`);
+    s = await api(`/api/samen/training/${encodeURIComponent(trainingId)}`, { achtergrond });
   } catch {
     paneel.hidden = true;
     return false;
@@ -993,6 +994,6 @@ async function tekenSamen() {
 tekenSamen().then((samen) => {
   if (!samen) return;
   setInterval(() => {
-    if (document.visibilityState === "visible") tekenSamen();
+    if (document.visibilityState === "visible") tekenSamen({ achtergrond: true });
   }, 15000);
 });
