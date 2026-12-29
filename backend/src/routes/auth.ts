@@ -156,8 +156,10 @@ export async function authRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.get("/api/auth/sessie", async (request) => {
-    const sessie = await geldigeSessie(request);
+  // Ook dit verlengt de sessie: de pagina vraagt hem op als je iets doet zonder dat er een ander
+  // verzoek uitgaat (lang een formulier invullen), zie houdSessieWakker in frontend/common.js.
+  app.get("/api/auth/sessie", async (request, reply) => {
+    const sessie = await geldigeSessie(request, reply);
     if (!sessie) return { gebruiker: null };
     const gebruiker = await prisma.gebruiker.findUnique({
       where: { id: sessie.gebruikerId },

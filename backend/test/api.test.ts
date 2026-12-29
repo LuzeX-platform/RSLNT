@@ -76,6 +76,36 @@ describe("API", { skip: !TEST_DB && "TEST_DATABASE_URL niet gezet" }, () => {
     assert.equal((await vraag("GET", "/api/auth/sessie")).json().gebruiker.email, "ik@test.nl");
   });
 
+  test("na 15 minuten zonder activiteit uitgelogd; activiteit verlengt, een timer niet", async () => {
+    const jwt = (await import("jsonwebtoken")).default;
+    const nu = Math.floor(Date.now() / 1000);
+    // Een token zoals de server het uitgeeft, maar met een uitgiftetijd in het verleden.
+    const token = (secondenGeleden: number, exp = 90 * 24 * 60 * 60) =>
+      `luzex_rslnt_sessie=${jwt.sign({ gebruikerId: ikId, email: "ik@test.nl", versie: 0, iat: nu - secondenGeleden, exp: nu - secondenGeleden + exp }, process.env.JWT_SECRET!)}`;
+    const met = (c: string, extra: Record<string, string> = {}) =>
+      app.inject({ method: "GET", url: "/api/vandaag", headers: { cookie: c, ...extra } });
+
+    // 16 minuten oud: weg, ook als het token zelf (zoals vóór deze regel) 90 dagen zou gelden.
+    assert.equal((await met(token(16 * 60))).statusCode, 401);
+    const sessie = await app.inject({ method: "GET", url: "/api/auth/sessie", headers: { cookie: token(16 * 60) } });
+    assert.equal(sessie.json().gebruiker, null);
+
+    // 5 minuten oud en jij doet iets: nieuw token, weer 15 minuten.
+    const actief = await met(token(5 * 60));
+    assert.equal(actief.statusCode, 200);
+    const nieuw = String(actief.headers["set-cookie"] ?? "");
+    assert.match(nieuw, /luzex_rslnt_sessie=/);
+    assert.match(nieuw, /Max-Age=900/);
+
+    // Hetzelfde, maar van een timer: wel antwoord, geen verlenging.
+    const timer = await met(token(5 * 60), { "x-rslnt-achtergrond": "1" });
+    assert.equal(timer.statusCode, 200);
+    assert.equal(timer.headers["set-cookie"], undefined);
+
+    // Net uitgegeven: niet bij elk verzoek een nieuwe cookie.
+    assert.equal((await met(token(10))).headers["set-cookie"], undefined);
+  });
+
   test("schrijven met een vreemde Origin wordt geweigerd", async () => {
     const res = await app.inject({
       method: "POST",

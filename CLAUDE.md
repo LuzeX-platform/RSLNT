@@ -150,6 +150,12 @@ frontend/           losse HTML + één script per pagina, geen build-stap
 - **Mobiel eerst**: alles wat je tijdens een training aanraakt is minstens 44px hoog,
   invoervelden minstens 16px (anders zoomt iOS in).
 - Sessiecookie is `SameSite=Lax` zoals CMMNTY; CSRF blijft gedekt door de Origin-check.
+- **Uitgelogd na 15 minuten zonder activiteit.** Het sessietoken is 15 minuten geldig en elk
+  verzoek van de gebruiker geeft een nieuw (`verlengSessie` in `plugins/requireAuth.ts`). Een
+  verzoek van een timer (polling) stuurt `X-Rslnt-Achtergrond` mee via `api(…, { achtergrond:
+  true })` en verlengt níet — voeg je een nieuwe timer toe die de API aanroept, zet dat er dan
+  bij, anders blijft een onbeheerde telefoon eeuwig ingelogd. De pagina logt zelf ook uit
+  (`bewaakInactiviteit` in `common.js`) en wist dan de offline-kopieën, maar niet de wachtrij.
 
 ## Later
 

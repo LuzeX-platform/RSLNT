@@ -3818,3 +3818,11 @@ button.klein {
     max-width: 260px;
   }
 }
+
+/* Uitgelogd na 15 minuten niets doen: de melding op Inloggen (zie auth.js). Bewust niet de
+   grijze .subtitle-kleur: op de glazen kaart haalt die in donkere modus maar 2,27:1. Met --text
+   gemeten op de echte pagina, slechtste pixel achter de tekst over 320–1440 px: licht 9,7:1,
+   donker 5,87:1. */
+.inlog-melding {
+  color: var(--text);
+}
